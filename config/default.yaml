@@ -38,7 +38,9 @@ rules:
   # no_operator: only when nobody at all is in the workstation area; one person is enough
   # grace_s: how long a condition may flicker off before the incident is considered over
   no_operator: {enabled: true, duration_s: 20, grace_s: 2, escalate_unacked_s: 120, escalate_to: L4}
-  phone_use:   {duration_s: 10, grace_s: 2, min_ratio: 0.5}   # phone visible in at least half the frames
+  # phone_use: the phone may be hidden for up to 5 s at a time (turning, walking past a door) without starting
+  # again, but it must be visible in at least half the frames
+  phone_use:   {duration_s: 10, grace_s: 5, min_ratio: 0.5}
   fatigue:     {duration_s: 10, grace_s: 5, threshold: 60, escalate_after_s: 60, escalate_to: L3}
   fall:        {duration_s: 10, grace_s: 2, torso_angle_deg: 55, motion_thresh: 0.06}
   door_entry:  {duration_s: 0.3, grace_s: 3, enabled: false, forbidden_from: "20:00", forbidden_to: "06:00"}

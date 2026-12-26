@@ -107,7 +107,7 @@ The levels are L1 Warning, L2 Supervisory alert, L3 Critical and L4 Emergency.
 | Event | Raised when | Level |
 |---|---|---|
 | `no_operator` | Nobody at all in the workstation area for 20 s. The area is the whole picture unless one is set | L3, then L4 if nobody acknowledges it within 2 min, even if the operator is back |
-| `phone_use` | A phone is near a person's hand or face for 10 s | L1 |
+| `phone_use` | A phone is near a person's hand or face for 10 s. It may be hidden for up to 5 s at a time, but must be visible at least half of the time | L1 |
 | `fatigue` | The fatigue score is 60 or more for 10 s | L2, then L3 after 60 s |
 | `fall` | A person is lying or slumped and does not move for 10 s | L4 |
 | `door_entry` (bonus) | Someone is in the door area during restricted hours | L3 |
@@ -306,7 +306,7 @@ To repeat it: `python scripts/benchmark.py path/to/video.mp4`, with `--device 0`
 ## Tests
 
 ```bash
-python -m pytest tests        # 34 tests: rules, escalation, posture, fatigue score, zones, evidence clips, photo and webcam, blur, sign-in
+python -m pytest tests        # 36 tests: rules, escalation, posture, fatigue score, zones, evidence clips, photo and webcam, blur, sign-in
 ```
 
 ## Where AI tools were used

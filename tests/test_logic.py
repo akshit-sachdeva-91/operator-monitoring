@@ -71,6 +71,22 @@ def test_scattered_false_phone_detections_do_not_alert(cfg):
     assert opened == []
 
 
+def test_phone_hidden_now_and_then_at_the_door_still_alerts(cfg):
+    """The door and the phone rule work side by side, and a phone hidden for 3 s does not restart the 10 s."""
+    cfg["rules"]["door_entry"].update(enabled=True, forbidden_from="00:00", forbidden_to="23:59:59.999999")
+    opened, closed, _ = run(RuleEngine(cfg), 60,
+                            lambda t: [operator(in_door=True, phone_use=t % 7 < 4, phone_conf=0.8)])
+    assert [e.type for e in opened] == ["door_entry", "phone_use"] and closed == []
+    assert opened[1].alert_s == 10
+
+
+def test_short_glimpses_of_a_phone_do_not_add_up(cfg):
+    opened, _, _ = run(RuleEngine(cfg), 60, lambda t: [operator(phone_use=t % 12 < 4, phone_conf=0.8)])
+    assert opened == []                         # hidden for 8 s: starts again
+    opened, _, _ = run(RuleEngine(cfg), 60, lambda t: [operator(phone_use=t % 5 < 1, phone_conf=0.8)])
+    assert opened == []                         # never hidden for long, but visible too rarely
+
+
 def test_two_people_on_phones_are_two_events(cfg):
     second = Person(track_id=2, confidence=0.9, in_workstation=True, phone_use=True, phone_conf=0.8)
     opened, _, _ = run(RuleEngine(cfg), 20, lambda t: [operator(phone_use=True, phone_conf=0.8), second])
