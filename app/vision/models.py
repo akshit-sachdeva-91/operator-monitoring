@@ -46,9 +46,9 @@ class PoseDetector:
 
 
 class PhoneDetector:
-    def __init__(self, cfg, key="phone", margins=(0.15, 0.1)):
-        self.model = _load_yolo(cfg[key], "detect")
-        self.conf, self.imgsz = cfg[f"{key}_conf"], cfg["phone_imgsz"]
+    def __init__(self, cfg, key="phone", margins=(0.15, 0.1), model=None):
+        self.model = model or _load_yolo(cfg[key], "detect")
+        self.conf, self.imgsz = cfg[f"{key}_conf"], cfg.get(f"{key}_imgsz", cfg["phone_imgsz"])
         self.classes = cfg[f"{key}_classes"]
         self.margins = margins          # searched beside and above the person, as shares of the box size
 
@@ -57,11 +57,15 @@ class PhoneDetector:
 
         Searching a crop around the person makes a small phone several times larger for the model.
         """
-        h, w = frame.shape[:2]
         x1, y1, x2, y2 = person_box
         mx, my, below = self.margins[0] * (x2 - x1), self.margins[1] * (y2 - y1), 0.1 * (y2 - y1)
-        x1, y1 = int(max(0, x1 - mx)), int(max(0, y1 - my))
-        x2, y2 = int(min(w, x2 + mx)), int(min(h, y2 + below))
+        return self.search(frame, (x1 - mx, y1 - my, x2 + mx, y2 + below))
+
+    def search(self, frame, area):
+        """Phones inside one area of the frame, in the same format."""
+        h, w = frame.shape[:2]
+        x1, y1 = int(max(0, area[0])), int(max(0, area[1]))
+        x2, y2 = int(min(w, area[2])), int(min(h, area[3]))
         if x2 - x1 < 10 or y2 - y1 < 10:
             return np.zeros((0, 5))
         r = self.model.predict(frame[y1:y2, x1:x2], conf=self.conf, imgsz=self.imgsz, classes=self.classes,

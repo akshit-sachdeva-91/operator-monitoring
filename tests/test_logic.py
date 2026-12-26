@@ -1,4 +1,5 @@
 """Tests for the rule engine, fatigue score, geometry, evaluation matching and API auth."""
+import cv2
 import numpy as np
 import pytest
 
@@ -73,7 +74,7 @@ def test_scattered_false_phone_detections_do_not_alert(cfg):
 
 def test_phone_hidden_now_and_then_at_the_door_still_alerts(cfg):
     """The door and the phone rule work side by side, and a phone hidden for 3 s does not restart the 10 s."""
-    cfg["rules"]["door_entry"].update(enabled=True, forbidden_from="00:00", forbidden_to="23:59:59.999999")
+    cfg["rules"]["door_entry"].update(trigger="person", enabled=True, forbidden_from="00:00", forbidden_to="23:59:59.999999")
     opened, closed, _ = run(RuleEngine(cfg), 60,
                             lambda t: [operator(in_door=True, phone_use=t % 7 < 4, phone_conf=0.8)])
     assert [e.type for e in opened] == ["door_entry", "phone_use"] and closed == []
@@ -193,7 +194,7 @@ def phone_checks(close, wide, n, others=()):
         return lambda frame, box: used.append(name) or np.array(boxes, float).reshape(-1, 5)
 
     pipe.phone, pipe.phone_reach = fake("close", close), fake("wide", wide) if wide is not None else None
-    pipe.phones, pipe.phone_misses = {}, {}
+    pipe.phones, pipe.phone_misses, pipe.hand_phones, pipe.phone_hand = {}, {}, {}, None
     for _ in range(n):
         pipe._check_phone(None, 1, np.array([300, 80, 600, 600]), skeleton(REACHING), list(others))
         kept.append(len(pipe.phones[1]))
@@ -210,6 +211,32 @@ def test_wide_phone_search_only_runs_when_the_close_one_finds_nothing():
     assert phone_checks([], [on_stick], 3, [neighbour])[1] == [0, 0, 0]   # the phone is somebody else's
 
 
+def test_only_hands_above_the_hips_are_searched():
+    box = (300, 80, 600, 600)
+    points = {geo.L_HIP: (420, 380), geo.R_HIP: (480, 380), geo.R_WRI: (290, 300), geo.L_WRI: (430, 420)}
+    assert [w for w, _ in geo.raised_hands(box, skeleton(points))] == [geo.R_WRI]
+    points[geo.R_ELB] = (390, 300)                                      # the hand lies past the wrist
+    assert geo.raised_hands(box, skeleton(points))[0][1][0] == 255
+
+
+def test_phone_found_in_a_hand_moves_with_it_and_ends_when_the_hand_drops():
+    from app.pipeline import Pipeline
+
+    pipe, box, areas = Pipeline.__new__(Pipeline), np.array([300, 80, 600, 600]), []
+    empty = lambda *_: np.zeros((0, 5))
+    result = [np.array([[200, 210, 380, 390, 0.4]])]
+    pipe.phones, pipe.phone_misses, pipe.hand_phones, pipe.phone_reach, pipe.phone = {}, {}, {}, None, empty
+    pipe.phone_hand = type("Hand", (), {"search": lambda self, frame, area: areas.append(area) or result[0]})()
+    pipe._check_phone(None, 1, box, skeleton(REACHING), [])
+    assert len(areas) == 1 and pipe._phones_in_use(1, box, skeleton(REACHING))[0][4] == 0.4
+    moved = pipe._phones_in_use(1, box, skeleton({**REACHING, geo.R_WRI: (350, 250)}))[0]
+    assert ((moved[0] + moved[2]) / 2, (moved[1] + moved[3]) / 2) == (350, 250)
+    assert pipe._phones_in_use(1, box, skeleton({**REACHING, geo.R_WRI: (350, 500)})) == []
+    result[0] = np.zeros((0, 5))
+    pipe._check_phone(None, 1, box, skeleton(REACHING), [])             # gone; the hand is searched only once
+    assert len(areas) == 2 and pipe._phones_in_use(1, box, skeleton(REACHING)) == []
+
+
 def test_close_up_is_not_a_fall():
     close_up = skeleton({geo.NOSE: (600, 200), geo.L_SHO: (900, 600), geo.R_SHO: (300, 600)})
     assert not geo.is_down((100, 0, 1200, 720), close_up, 55)
@@ -219,12 +246,39 @@ def test_close_up_is_not_a_fall():
 
 def test_door_alert_only_in_forbidden_hours(cfg):
     from datetime import datetime
-    cfg["rules"]["door_entry"].update(enabled=True, forbidden_from="20:00", forbidden_to="06:00")
+    cfg["rules"]["door_entry"].update(trigger="person", enabled=True, forbidden_from="20:00", forbidden_to="06:00")
     for hour, expected in ((23, ["door_entry"]), (5, ["door_entry"]), (12, [])):
         engine, opened = RuleEngine(cfg), []
         for i in range(10):
             opened += engine.update(i / 5, [operator(in_door=True)], datetime(2025, 1, 1, hour)).opened
         assert [e.type for e in opened] == expected
+
+
+def test_door_opening_is_seen_and_people_in_front_are_not():
+    from app.vision.door import DoorWatcher
+    rng = np.random.default_rng(0)
+    closed = np.kron(rng.integers(60, 200, (10, 8, 3)), np.ones((40, 40, 1))).astype(np.uint8)
+    opened, zone = closed.copy(), [(40, 40), (280, 40), (280, 360), (40, 360)]
+    opened[40:360, 40:280] = np.kron(rng.integers(20, 250, (8, 6, 3)), np.ones((40, 40, 1))).astype(np.uint8)
+    door, t = DoorWatcher(), 0.0
+
+    def watch(frame, boxes=(), n=10):
+        nonlocal t
+        out = []
+        for _ in range(n):
+            t += 0.25
+            out.append(door.update(t, frame, zone, list(boxes)))
+        return out
+
+    assert watch(closed)[0] is None and door.open is False
+    person, box = closed.copy(), (100, 120, 200, 390)
+    person[120:390, 100:200] = 10
+    assert not any(watch(person, [box])) and not any(watch(person, [], 3))      # also if the person is missed briefly
+    assert not any(watch(cv2.convertScaleAbs(closed, beta=25)))                 # the light gets brighter
+    behind = opened.copy()
+    behind[120:390, 100:200] = 10
+    assert all(watch(behind, [box])) and all(watch(opened)) and not any(watch(closed))
+    assert watch(opened, n=2450)[-1] is False                                   # unchanged for 10 minutes: the new normal
 
 
 def test_zone_uses_feet_when_visible():
@@ -310,14 +364,16 @@ def test_door_drawn_on_the_webcam_is_restricted_at_once(cfg):
     base, rules = copy.deepcopy(cfg), RuleEngine(cfg)
     area = [[0, 0], [0.3, 0], [0.3, 1], [0, 1]]
     apply_settings(cfg, base, {"door": area})
-    assert cfg["zones"]["door"] == area and rules.door_closed()
+    assert cfg["zones"]["door"] == area and rules.door_restricted()
     person = Person(1, 0.9, in_workstation=True, in_door=True)
-    assert any(e.type == "door_entry" for i in range(6) for e in rules.update(i / 10, [person]).opened)
+    assert not any(rules.update(i / 10, [person], door_open=False).opened for i in range(10))     # only standing there
+    opened = [e for i in range(10, 40) for e in rules.update(i / 10, [person], door_open=True).opened]
+    assert [(e.type, e.track_id) for e in opened] == [("door_entry", None)]                       # one per opening
     apply_settings(cfg, base, {"empty_alert": False})           # empty-workstation alerts switched off
     assert run(RuleEngine(cfg), 60, lambda t: [])[0] == []
     apply_settings(cfg, base, {})
     assert cfg["rules"]["no_operator"]["enabled"]
-    assert cfg["zones"] == base["zones"] and not rules.door_closed()
+    assert cfg["zones"] == base["zones"] and not rules.door_restricted()
 
 
 def test_photo_is_long_enough_for_every_rule(cfg, tmp_path):

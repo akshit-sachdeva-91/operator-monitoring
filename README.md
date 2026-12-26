@@ -1,7 +1,7 @@
 # Control-room operator monitoring
 
 Watches a camera, a webcam, or an uploaded video or photo, and raises an alert when the operator's seat is empty, someone uses a
-phone, someone looks tired, someone has fallen, or someone enters a restricted door area. Every alert is stored
+phone, someone looks tired, someone has fallen, or a restricted door opens. Every alert is stored
 with a snapshot and a 10-second clip and appears live on a dashboard, with a pop-up and a sound.
 
 All inference runs locally on the CPU. No cloud AI service is used.
@@ -32,14 +32,15 @@ The dashboard offers three ways to start:
 
 On a running camera or webcam you can also:
 
-- **Mark the restricted door:** drag a box around it on the picture. Anyone standing in it raises an alert at once.
+- **Mark the restricted door:** drag a box closely around it while it is closed and nobody is in front of it. The alert comes when the
+  door opens, not when someone walks past or stands in front of it.
 - **Mark the seat area** in the same way, or use the whole picture. With an area, only people in it count as being there.
 - **Switch the "Workstation is empty" alert on or off** for this camera. It is raised only when nobody at all has been
   there for 20 s; one person is enough to prevent it. The dashboard shows the total number of people in view.
 
 These settings are kept for the next time the same camera or webcam starts, and they replace the areas in its YAML file.
 
-Five cards, one per alert type, show the check live with its level, rule and number of alerts, for example "Phone in use: alert in 6 s". A new alert opens a pop-up and plays a sound.
+Five cards, one per alert type and named like the alert, show the check live with its level, rule and number of alerts, for example "Phone in use: alert in 6 s". A new alert opens a pop-up and plays a sound.
 The sound repeats every 10 s only while the problem is still happening, until someone acknowledges or hides the alert.
 Once it is over the sound stops, the pop-up closes and the page turns green without anyone acknowledging it; the alert
 stays in the list as open. A new alert of the same type on the same camera within 30 s does not start a new sound at once.
@@ -110,7 +111,7 @@ The levels are L1 Warning, L2 Supervisory alert, L3 Critical and L4 Emergency.
 | `phone_use` | A phone is near a person's hand or face for 10 s. It may be hidden for up to 5 s at a time, but must be visible at least half of the time | L1 |
 | `fatigue` | The fatigue score is 60 or more for 10 s | L2, then L3 after 60 s |
 | `fall` | A person is lying or slumped and does not move for 10 s | L4 |
-| `door_entry` (bonus) | Someone is in the door area during restricted hours | L3 |
+| `door_entry` (bonus) | The marked door opens during restricted hours. With `trigger: person` in the YAML file, as in the sample rooms: anyone stands in the marked area | L3 |
 
 - **One incident gives one event.** A short grace time covers flicker, and an incident continues if the tracker
   gives the same person a new number.
@@ -138,6 +139,7 @@ In the dashboard this file appears under "Room settings".
 | Person who vanished | YOLO11s-pose | The small model lost 2 of 4 people lying on the floor in development clips. The larger one runs only when someone disappears mid-picture |
 | Phone | YOLO11s | Searches a crop around one person at a time, which makes a small phone several times larger for the model |
 | Phone held away from the body | YOLO11s, fine-tuned | Searches a wider area for a phone on an outstretched arm or a selfie stick. It gets every third check, and only while the first model finds no phone in use |
+| Small phone in the hand | The same fine-tuned model | If the person search finds nothing, looks closely at each hand held above the hips. The phone is shown as a box around the hand |
 | Face | MediaPipe FaceLandmarker | Eye, mouth and head-angle measurements on a CPU, without training |
 | Tracking | ByteTrack | Fast, and keeps weak detections when someone is partly hidden |
 
@@ -148,7 +150,7 @@ capped at 100. An eye counts as closed only when two separate measures agree, be
 people laughing. Eye closure is ignored while the person is looking at a phone.
 
 **Speed against accuracy:** 12 frames per second are analysed and the rest skipped. The phone model runs on every
-fourth analysed frame. Running it on every frame would cost about 100 ms per frame, which no longer reaches 10 fps.
+fourth analysed frame, or every half second if the computer analyses fewer frames. Running it on every frame would cost about 100 ms per frame, which no longer reaches 10 fps.
 Every third frame gave the same test scores but only 9.2 fps.
 
 ## Test data and labelling
@@ -213,6 +215,15 @@ the source of that scene, so catching it shows that the search works, not how of
 drinking glass for phones. It therefore counts only phones outside the person's box, near a wrist and
 small compared with the person. `python eval/run_eval.py --no-reach` runs the evaluation without it.
 
+**The close look at hands was added for a wide corridor camera**, where a phone in front of the restricted door was
+only about 25 pixels wide. On 98 frames with a phone and 78 without, labelled by eye, the person search found
+10% of the phones. The hand search found 71%, but also saw a phone in 24% of the frames without one, mostly in hands on the
+door handle. Single mistakes do not raise an alert, because the phone must be seen at least half of the time for 10 s.
+The settings were chosen on these same frames, so expect it to do worse on new video, and expect some false alerts.
+The 12-clip scores above were measured before this was added.
+`models.phone_hand: null` in `config/default.yaml` switches it off, and `python eval/run_eval.py --no-hand` runs the evaluation
+without it.
+
 ### What fails, and why
 
 | Clip | Missed | Why |
@@ -253,7 +264,8 @@ Validation images, at the confidence the app uses (0.4):
 
 **It did not help as a replacement on the test clips.** Both models were compared before the distance fix described above, and
 phone use was 0 of 3 with either. The app therefore keeps the pretrained model and uses the
-fine-tuned one only for phones held away from the body (`models.phone_reach` in `config/default.yaml`). As a replacement, the fine-tuned model was not scored
+fine-tuned one only for phones held away from the body and for the close look at hands (`models.phone_reach` and
+`models.phone_hand` in `config/default.yaml`). As a replacement, the fine-tuned model was not scored
 again after the fix. The gain on far-away phones is also weaker than it looks: those five
 images come from the same recording as the training frames. The most useful next step would be a few hundred labelled
 frames from the real camera.
@@ -299,6 +311,10 @@ To repeat it: `python scripts/benchmark.py path/to/video.mp4`, with `--device 0`
 - **One administrator account**, set in `.env`. There is no user management.
 - **Drawing areas works on cameras and webcams**, and only as a box. For uploaded files, and for other shapes, the zones
   are in YAML. A drawn door is restricted all day; hours can only be set in YAML.
+- **The open door is recognised by how much the marked area changes** compared with the closed door, leaving out the parts
+  hidden by people. The door must be closed when the camera starts. The camera must not move, and a sudden change of
+  light on only part of the door can look like an opening. A new look that stays the same for 10 minutes becomes the new
+  "closed". It was made for, and tried on, one glass door.
 - **Head nodding** contributes to the fatigue score and is unit-tested, but no clip of a person nodding off was
   available, so it has not been shown to work on video.
 - **Slumping over a desk** has not been tested. The slump in the test set is onto a bed.
@@ -306,7 +322,7 @@ To repeat it: `python scripts/benchmark.py path/to/video.mp4`, with `--device 0`
 ## Tests
 
 ```bash
-python -m pytest tests        # 36 tests: rules, escalation, posture, fatigue score, zones, evidence clips, photo and webcam, blur, sign-in
+python -m pytest tests        # 39 tests: rules, escalation, posture, fatigue score, zones, evidence clips, photo and webcam, blur, sign-in
 ```
 
 ## Where AI tools were used

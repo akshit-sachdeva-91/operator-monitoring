@@ -51,10 +51,10 @@ The door alert comes at about 15 s and the empty-seat alert at about 34 s.
 
 ### 2:20–3:05 Live webcam
 **Do:** Use my webcam → Start checking. Hold up your phone for 10 seconds and wait for the sound. Then click "Mark the
-restricted door", drag a box beside you, lean or step into it, and press Stop.
+restricted door", drag a box closely around a closed door in the picture, open the door, and press Stop.
 
 > "It also works live. I'm holding my phone, the card counts down, and after ten seconds I get the alert. I can also
-> draw the restricted door on the picture, and entering it raises an alert at once. Real control rooms would use an RTSP camera. That works the same way, and if the camera drops out, the worker reconnects."
+> draw the restricted door on the picture, and opening it raises an alert at once. Real control rooms would use an RTSP camera. That works the same way, and if the camera drops out, the worker reconnects."
 
 ### 3:05–4:05 Results and what fails
 **Show:** the README score table, then the "What fails, and why" table.

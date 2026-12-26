@@ -67,7 +67,8 @@ class RuleEngine:
         self.levels = cfg["levels"]
         self._incidents: dict[tuple, _Incident] = {}
 
-    def update(self, t: float, people: list[Person], wall: Optional[datetime] = None) -> Update:
+    def update(self, t: float, people: list[Person], wall: Optional[datetime] = None,
+               door_open: Optional[bool] = None) -> Update:
         out = Update()
         active: dict[tuple, float] = {}    # (type, track_id) -> confidence
 
@@ -75,7 +76,9 @@ class RuleEngine:
         if self.rules["no_operator"].get("enabled", True) and not any(p.in_workstation for p in people):
             active[("no_operator", None)] = 1.0
         fatigue_thr = self.rules["fatigue"]["threshold"]
-        door_closed = self.door_closed(wall)
+        restricted, by_person = self.door_restricted(wall), not self.door_must_open()
+        if restricted and not by_person and door_open:
+            active[("door_entry", None)] = 1.0
         for p in people:
             if p.phone_use:
                 active[("phone_use", p.track_id)] = p.phone_conf
@@ -83,7 +86,7 @@ class RuleEngine:
                 active[("fatigue", p.track_id)] = min(1.0, p.fatigue / 100)
             if p.down and p.still:
                 active[("fall", p.track_id)] = p.confidence
-            if p.in_door and door_closed:
+            if p.in_door and restricted and by_person:
                 active[("door_entry", p.track_id)] = p.confidence
 
         # Close incidents that are over. Doing this first also covers a camera dropout:
@@ -123,8 +126,12 @@ class RuleEngine:
                 out.changed.append(ev)
         return out
 
-    def door_closed(self, wall: Optional[datetime] = None) -> bool:
-        """True during the hours when nobody may be in the door area."""
+    def door_must_open(self) -> bool:
+        """True: the opening door is the alert. False: anyone standing in the door area is."""
+        return self.rules.get("door_entry", {}).get("trigger", "open") == "open"
+
+    def door_restricted(self, wall: Optional[datetime] = None) -> bool:
+        """True during the hours when nobody may use the door."""
         door = self.rules.get("door_entry", {})
         return bool(door.get("enabled")) and in_time_window(
             (wall or datetime.now()).time(), door["forbidden_from"], door["forbidden_to"])

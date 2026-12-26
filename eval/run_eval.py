@@ -66,6 +66,7 @@ def main():
     ap.add_argument("--labels", default=None)
     ap.add_argument("--config", default="default")
     ap.add_argument("--phone-model", help="try another single-class phone model, e.g. Models/phone_ft.onnx")
+    ap.add_argument("--no-hand", action="store_true", help="without the close look at raised hands")
     ap.add_argument("--no-reach", action="store_true", help="without the search for phones held away from the body")
     args = ap.parse_args()
 
@@ -95,6 +96,9 @@ def main():
     if args.no_reach:
         for c in (cfg, *cameras.values()):
             c["models"]["phone_reach"] = None
+    if args.no_hand:
+        for c in (cfg, *cameras.values()):
+            c["models"]["phone_hand"] = None
     unknown = {t for _, t in labels} - set(cfg["levels"])
     if unknown:
         sys.exit(f"unknown event_type in labels: {sorted(unknown)}")

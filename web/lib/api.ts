@@ -46,6 +46,8 @@ export interface LiveState {
   people: TrackedPerson[];
   progress: Record<string, Progress>;
   door_watched: boolean;
+  door_open: boolean | null; // null = still learning how the closed door looks, or not watched
+  door_must_open: boolean; // false: anyone standing at the door raises the alert
   empty_alert: boolean; // an empty workstation raises an alert
 }
 
@@ -113,7 +115,7 @@ export const CHECKS: Record<string, CheckText> = {
   phone_use: { name: "Phone use", title: "Operator is using a phone", advice: "Remind the operator to put the phone away." },
   fatigue: { name: "Fatigue", title: "Operator looks tired", advice: "Offer a break or swap the operator." },
   fall: { name: "Fall", title: "Someone has fallen", advice: "Send help to the room now." },
-  door_entry: { name: "Restricted door", title: "Someone is in the restricted door area", advice: "Check who it is and whether they are allowed there." },
+  door_entry: { name: "Restricted door", title: "Restricted door opened", advice: "Check who opened it and whether they are allowed there." },
 };
 
 export const checkText = (type: string): CheckText =>

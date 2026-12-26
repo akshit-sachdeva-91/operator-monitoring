@@ -8,7 +8,7 @@ export interface Toast {
 }
 
 const REPEAT_MS = 10_000; // an alert sounds again while it goes on, until someone reacts
-const QUIET_MS = 30_000; // people walking in and out of the door area: one sound, not one per person
+const QUIET_MS = 30_000; // a door opening again and again: one sound, not one per opening
 const HIDE_MS = 12_000; // the pop-up of an incident that is over disappears by itself
 const isUrgent = (l: Level) => l === "L3" || l === "L4";
 

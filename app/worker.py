@@ -236,7 +236,8 @@ def run_source(source_id: int):
         atomic_write(LIVE_DIR / f"{source_id}.jpg", rec.buffer[-1][1])
         atomic_write(LIVE_DIR / f"{source_id}.json", json.dumps({
             "time": time.time(), "fps": round(fps_ema or 0, 1), "stage_ms": pipe.timings.report(),
-            "progress": pipe.rules.progress(t), "door_watched": bool(cfg["zones"].get("door")) and pipe.rules.door_closed(),
+            "progress": pipe.rules.progress(t), "door_watched": bool(cfg["zones"].get("door")) and pipe.rules.door_restricted(),
+            "door_open": pipe.door_open, "door_must_open": pipe.rules.door_must_open(),
             "empty_alert": cfg["rules"]["no_operator"].get("enabled", True),
             "people": [{"track_id": p.track_id, "fatigue": round(p.fatigue), "phone": p.phone_use,
                         "down": p.down, "in_workstation": p.in_workstation} for p in people],

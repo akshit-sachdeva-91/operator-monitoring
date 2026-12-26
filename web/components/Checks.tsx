@@ -12,7 +12,7 @@ interface Props {
 
 interface Now {
   tone: "ok" | "warn" | "bad" | "off";
-  text: string;
+  text: string; // empty during an alert: the name of the card already says what is happening
   fill?: number; // 0..1, how close to an alert
 }
 
@@ -27,16 +27,19 @@ function describe(type: string, source: Source | null, state: LiveState | null):
   }
   if (type === "no_operator" && !state.empty_alert) return { tone: "off", text: `${peopleText(state)}, alert is off` };
   const p = state.progress[type];
-  if (p?.alert) return { tone: "bad", text: "Happening now", fill: 1 };
+  if (p?.alert) return { tone: "bad", text: "", fill: 1 };
   if (p) {
-    const now = { no_operator: "Nobody there", phone_use: "Phone in use", fatigue: "Looks tired", fall: "Person is down" }[type] ?? "Someone is there";
+    const now = { no_operator: "Nobody there", phone_use: "Phone in use", fatigue: "Looks tired", fall: "Person is down" }[type] ?? (state.door_must_open ? "Door is open" : "Someone is there");
     const left = Math.ceil(p.limit - p.seconds);
     return { tone: "warn", text: left > 0 ? `${now}: alert in ${left} s` : now, fill: p.seconds / p.limit };
   }
   if (type === "no_operator") return { tone: "ok", text: peopleText(state) };
   if (type === "phone_use") return { tone: "ok", text: "No phone in use" };
   if (type === "fall") return { tone: "ok", text: "Nobody is down" };
-  if (type === "door_entry") return { tone: "ok", text: "Nobody at the door" };
+  if (type === "door_entry") {
+    if (!state.door_must_open) return { tone: "ok", text: "Nobody at the door" };
+    return state.door_open === null ? { tone: "off", text: "Learning how the closed door looks" } : { tone: "ok", text: "Door is closed" };
+  }
   return { tone: "ok", text: `Score ${Math.max(0, ...state.people.map((x) => x.fatigue))} of 100` };
 }
 
@@ -52,9 +55,9 @@ export function Checks({ source, state, events, rules, selected, onSelect }: Pro
         return (
           <button key={type} className={`check ${now.tone}`} aria-pressed={selected === type}
             title={selected === type ? "Show all alerts again" : "Show only these alerts"} onClick={() => onSelect(selected === type ? "" : type)}>
-            <span className="check-name"><Icon name={type} size={18} /> {c.name}</span>
+            <span className="check-name"><Icon name={type} size={18} /> {c.title}</span>
             {rule && <span className={`tag ${rule.level}`}>{levelText(rule.level)}</span>}
-            <strong>{now.text}</strong>
+            {now.text && <strong>{now.tone === "ok" ? `Now: ${now.text}` : now.text}</strong>}
             <span className="bar"><i style={{ width: `${100 * (now.fill ?? 0)}%` }} /></span>
             {rule && <small>{ruleText(type, rule)}</small>}
             <span className="counts">

@@ -207,7 +207,7 @@ def _live_json(source_id: int) -> dict:
             return state
     except (OSError, ValueError):
         pass
-    return {"people": [], "fps": 0, "progress": {}, "door_watched": False,
+    return {"people": [], "fps": 0, "progress": {}, "door_watched": False, "door_open": None, "door_must_open": True,
             "empty_alert": True}
 
 

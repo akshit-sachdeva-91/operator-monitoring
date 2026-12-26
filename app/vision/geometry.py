@@ -7,6 +7,7 @@ import numpy as np
 NOSE, L_EYE, R_EYE, L_EAR, R_EAR, L_SHO, R_SHO = 0, 1, 2, 3, 4, 5, 6
 L_WRI, R_WRI, L_HIP, R_HIP, L_ANK, R_ANK = 9, 10, 11, 12, 15, 16
 KP_CONF = 0.4
+L_ELB, R_ELB = 7, 8
 MAX_PHONE_SHARE = 0.2       # largest phone held away from the body, as a share of the person's box
 
 
@@ -93,6 +94,24 @@ def phone_in_use(phone_box, box, kpts) -> bool:
         if seen >= KP_CONF and math.dist((x, y), nearest) < reach * scale:
             return True
     return False
+
+
+def raised_hands(box, kpts) -> list:
+    """Hands held above the hips, as (wrist index, centre of the hand). An arm hanging down holds no phone in use."""
+    height = box[3] - box[1]
+    hip = keypoint(kpts, L_HIP, R_HIP)
+    limit = (hip[1] if hip is not None else box[1] + 0.55 * height) - 0.03 * height
+    out = []
+    for wrist, elbow in ((L_WRI, L_ELB), (R_WRI, R_ELB)):
+        w, e = keypoint(kpts, wrist), keypoint(kpts, elbow)
+        if w is not None and w[1] < limit:
+            out.append((wrist, w if e is None else w + 0.35 * (w - e)))     # the hand is a little past the wrist
+    return out
+
+
+def square(centre, side) -> np.ndarray:
+    x, y = centre
+    return np.array([x - side / 2, y - side / 2, x + side / 2, y + side / 2])
 
 
 def head_box(box, kpts, frame_w: int, frame_h: int):

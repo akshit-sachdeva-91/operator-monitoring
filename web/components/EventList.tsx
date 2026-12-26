@@ -36,7 +36,7 @@ export function EventList({ events, selected, type, onType, ruleOf, onSelect, on
       <div className="filters">
         <select aria-label="Type" value={type} onChange={(e) => onType(e.target.value)}>
           <option value="">All types</option>
-          {Object.entries(CHECKS).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}
+          {Object.entries(CHECKS).map(([k, v]) => <option key={k} value={k}>{v.title}</option>)}
         </select>
         <select aria-label="Level" value={level} onChange={(e) => setLevel(e.target.value)}>
           <option value="">All levels</option>

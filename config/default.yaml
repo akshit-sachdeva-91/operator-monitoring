@@ -19,13 +19,17 @@ models:
   phone_reach: Models/phone_ft.onnx # finds phones held away from the body (selfie stick); null = off
   phone_reach_classes: [0]
   phone_reach_conf: 0.5
+  phone_hand: Models/phone_ft.onnx  # looks closely at raised hands for small phones; null = off
+  phone_hand_classes: [0]
+  phone_hand_conf: 0.3
+  phone_hand_imgsz: 320
   imgsz: 640
   phone_imgsz: 640
 
 # Polygons use coordinates normalised to 0..1 (x, y), so they fit any resolution.
 zones:
   workstation: []           # the operator's seat; empty = the whole picture
-  door: []                  # bonus: restricted door polygon
+  door: []                  # bonus: restricted door polygon, drawn closely around the door
 
 levels:
   phone_use: L1
@@ -43,7 +47,9 @@ rules:
   phone_use:   {duration_s: 10, grace_s: 5, min_ratio: 0.5}
   fatigue:     {duration_s: 10, grace_s: 5, threshold: 60, escalate_after_s: 60, escalate_to: L3}
   fall:        {duration_s: 10, grace_s: 2, torso_angle_deg: 55, motion_thresh: 0.06}
-  door_entry:  {duration_s: 0.3, grace_s: 3, enabled: false, forbidden_from: "20:00", forbidden_to: "06:00"}
+  # door_entry, trigger: open = when the door in the marked area opens, whoever walks past it;
+  # person = when anyone stands in the marked area
+  door_entry:  {trigger: open, duration_s: 0.5, grace_s: 3, enabled: false, forbidden_from: "20:00", forbidden_to: "06:00"}
 
 fatigue:
   window_s: 30              # PERCLOS window

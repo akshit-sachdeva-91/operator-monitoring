@@ -9,12 +9,16 @@ import numpy as np
 from .config import resolve
 from .rules import Person, RuleEngine
 from .vision import geometry as geo
+from .vision.door import DoorWatcher
 from .vision.fatigue import FatigueState
 from .vision.models import FaceAnalyzer, PhoneDetector, PoseDetector, Tracker
 
 LOST_SEARCH_S = 5.0     # how long to look for a person who vanished mid-picture
 REACH_MARGINS = (0.5, 0.3)      # area searched for a phone on an outstretched arm or a selfie stick
 REACH_TURN = 2                  # search it after this many checks in a row without a phone in use
+HAND_AREA = 0.35                # side of the square searched around a raised hand, as a share of the person's height
+HAND_BOX = 0.15                 # side of the box drawn around a hand with a phone
+PHONE_GAP_S = 0.5               # check for phones at least this often when few frames per second are analysed
 
 COLORS = {"ok": (80, 200, 80), "warn": (0, 165, 255), "bad": (40, 40, 230)}
 
@@ -47,9 +51,18 @@ class Pipeline:
             self.phone_reach = PhoneDetector(cfg["models"], "phone_reach", REACH_MARGINS)
         elif reach:
             print(f"{reach} not found: phones held away from the body will not be detected", flush=True)
+        self.phone_hand = None
+        hand = cfg["models"].get("phone_hand")
+        if hand and resolve(hand).exists():
+            shared = self.phone_reach.model if self.phone_reach and hand == reach else None
+            self.phone_hand = PhoneDetector(cfg["models"], "phone_hand", model=shared)
+        elif hand:
+            print(f"{hand} not found: small phones in the hand will often be missed", flush=True)
         self.face = FaceAnalyzer(cfg["models"])
         self.tracker = Tracker(fps, cfg["models"]["new_person_conf"])
         self.rules = RuleEngine(cfg)
+        self.door = DoorWatcher()
+        self.door_open = None                       # True, False, or None: not known or not watched
         self.timings = Timings()
         self.fatigue: dict[int, FatigueState] = {}
         self.history: dict[int, list] = defaultdict(list)   # track -> [(t, keypoints/box points)]
@@ -59,7 +72,9 @@ class Pipeline:
         self.lost: dict[int, tuple] = {}            # track -> (time found, box+conf, keypoints) by the backup model
         self.head_boxes: list = []
         self.phones: dict[int, np.ndarray] = {}      # track -> last phone detections
+        self.hand_phones: dict[int, tuple] = {}      # track -> (wrist index, confidence) of a phone found in a hand
         self.phone_seen: dict[int, int] = {}         # track -> frame number of its last phone check
+        self.slow_turn = 0.0                         # time of the last phone check or backup search
         self.phone_misses: dict[int, int] = {}       # track -> checks in a row without a phone in use
         self.n = 0
 
@@ -115,7 +130,11 @@ class Pipeline:
 
         Normally that is the close search. After two misses the wide search gets one turn; it keeps only
         phones outside the person's own box, because close to the body it also takes cups for phones.
+        Whenever this finds no phone in use, the raised hands are searched, enlarged.
         """
+        hands_first = tid in self.hand_phones
+        if hands_first and self._check_hands(frame, tid, box, kpts):
+            return
         misses = self.phone_misses.get(tid, 0)
         wide = self.phone_reach is not None and misses >= REACH_TURN
         found = (self.phone_reach if wide else self.phone)(frame, box)
@@ -128,6 +147,31 @@ class Pipeline:
             self.phone_misses[tid] = REACH_TURN if wide else 0
         else:
             self.phone_misses[tid] = 0 if wide else misses + 1
+            if not hands_first:
+                self._check_hands(frame, tid, box, kpts)
+
+    def _check_hands(self, frame, tid: int, box, kpts) -> bool:
+        """Look for a phone in each raised hand. A phone some 25 pixels wide is lost in a picture of the whole person."""
+        self.hand_phones.pop(tid, None)
+        if self.phone_hand is None:
+            return False
+        side = HAND_AREA * (box[3] - box[1])
+        found = [(float(max(p[4] for p in phones)), wrist) for wrist, hand in geo.raised_hands(box, kpts)
+                 if len(phones := self.phone_hand.search(frame, geo.square(hand, side)))]
+        if found:
+            conf, wrist = max(found)
+            self.hand_phones[tid] = (wrist, conf)
+            self.phones[tid] = np.zeros((0, 5))
+        return bool(found)
+
+    def _phones_in_use(self, tid: int, box, kpts) -> list:
+        """Phones this person uses now. A phone found in a hand moves with the hand until the next check."""
+        used = [p for p in self.phones.get(tid, ()) if geo.phone_in_use(p[:4], box, kpts)]
+        wrist, conf = self.hand_phones.get(tid, (None, 0))
+        for w, hand in geo.raised_hands(box, kpts):
+            if w == wrist:
+                used.append(np.append(geo.square(hand, HAND_BOX * (box[3] - box[1])), conf))
+        return used
 
     def process(self, frame: np.ndarray, t: float, wall: datetime | None = None):
         """Analyse one frame. Returns (people, rule update, drawable overlay data)."""
@@ -147,11 +191,14 @@ class Pipeline:
         # model if someone vanished, otherwise the phone detector on one person, in turn.
         a = clock()
         vanished = self._vanished(t, {tid for tid, _ in tracks}, w)
-        if self.n % self.cfg["processing"]["phone_every"] == 0:
+        if self.n % self.cfg["processing"]["phone_every"] == 0 or t - self.slow_turn >= PHONE_GAP_S:
+            self.slow_turn = t
             if vanished:
                 self._find_lost(frame, t, vanished, [boxes[i, :4] for _, i in tracks])
             elif tracks:
-                tid, i = min(tracks, key=lambda tr: self.phone_seen.get(tr[0], -1))
+                # The longest wait goes first; people far away, whose phone is hardly visible, wait longer.
+                tid, i = max(tracks, key=lambda tr: (self.n - self.phone_seen.get(tr[0], -1))
+                             * (boxes[tr[1], 3] - boxes[tr[1], 1]))
                 self._check_phone(frame, tid, boxes[i, :4], kpts[i], [boxes[j, :4] for _, j in tracks if j != i])
                 self.phone_seen[tid] = self.n
         self.timings.add("phone/backup", clock() - a)
@@ -166,14 +213,15 @@ class Pipeline:
         run_face = self.n % self.cfg["processing"]["face_every"] == 0
         # Blur everyone detected, including people who do not have a track id yet.
         heads = [self._private_area(b, k, w, h) for b, k in [*zip(boxes, kpts), *((b, k) for _, b, k in found)]]
-        people, drawn, face_time = [], [], 0.0
+        people, drawn, phones, face_time = [], [], [], 0.0
         for tid, box5, kp in found:
             box = box5[:4]
             anchor = geo.anchor(box, kp)
             hb = geo.head_box(box, kp, w, h)
             state = self.fatigue.setdefault(tid, FatigueState(self.cfg["fatigue"]))
             down = bool(geo.is_down(box, kp, self.cfg["rules"]["fall"]["torso_angle_deg"]))
-            used = [p for p in self.phones.get(tid, ()) if geo.phone_in_use(p[:4], box, kp)]
+            used = self._phones_in_use(tid, box, kp)
+            phones += used
             if run_face:
                 a = clock()
                 signals = self.face(frame[hb[1]:hb[3], hb[0]:hb[2]]) if hb else None
@@ -197,14 +245,19 @@ class Pipeline:
         # Keep face regions from recent frames so a single missed detection does not unblur a face.
         self.head_boxes = [(s, b) for s, b in self.head_boxes if t - s < 1.0] + [(t, b) for b in heads if b]
         for tid in [k for k, seen in self.last_seen.items() if t - seen > 30]:
-            for d in (self.last_seen, self.fatigue, self.history, self.phones, self.phone_seen, self.phone_misses,
-                      self.first_seen, self.last_box, self.lost):
+            for d in (self.last_seen, self.fatigue, self.history, self.phones, self.hand_phones, self.phone_seen,
+                      self.phone_misses, self.first_seen, self.last_box, self.lost):
                 d.pop(tid, None)
 
         a = clock()
-        update = self.rules.update(t, people, wall)
+        self.door_open = None
+        if door and self.rules.door_must_open() and self.rules.door_restricted(wall):
+            self.door_open = self.door.update(t, frame, door, [*boxes[:, :4], *(b[:4] for _, b, _ in found)])
+        self.timings.add("door", clock() - a)
+
+        a = clock()
+        update = self.rules.update(t, people, wall, self.door_open)
         self.timings.add("rules", clock() - a)
-        phones = [p for tid, *_ in found for p in self.phones.get(tid, ())]
         overlay = {"people": drawn, "phones": phones, "heads": [b for _, b in self.head_boxes]}
         return people, update, overlay
 
