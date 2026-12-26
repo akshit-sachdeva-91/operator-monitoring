@@ -1,0 +1,12 @@
+.env
+.git
+venv
+data
+Models/*
+!Models/phone_ft.onnx
+**/__pycache__
+.pytest_cache
+web/node_modules
+web/.next
+web/out
+*.zip

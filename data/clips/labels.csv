@@ -1,0 +1,13 @@
+clip,event_type,start_s,end_s
+t01_leaves_seat_returns.mp4,no_operator,13.5,46.5
+t01_leaves_seat_returns.mp4,door_entry,14.8,45.2
+t02_falls_from_chair.mp4,door_entry,0,1.4
+t02_falls_from_chair.mp4,fall,9.3,34.2
+t02_falls_from_chair.mp4,no_operator,9.5,34.2
+t03_falls_partly_out_of_view.mp4,fall,15.5,38.8
+t04_night_slumps_on_bed.mp4,fall,10.7,34.8
+t05_phone_call_far.mp4,phone_use,10,34
+t06_phone_close.mp4,phone_use,12,28
+t06_phone_close.mp4,phone_use,40,56
+t07_yawning.mp4,fatigue,12,42
+t08_night_yawning.mp4,fatigue,1,32

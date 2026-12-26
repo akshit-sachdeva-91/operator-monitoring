@@ -1,0 +1,64 @@
+# Default settings. For a new camera add config/<name>.yaml with only the values that differ.
+camera: default
+
+processing:
+  target_fps: 12            # frames analysed per second; extra frames are skipped
+  face_every: 1             # run face landmarks every N analysed frames
+  phone_every: 4            # check one person for a phone every N analysed frames
+
+models:
+  pose: Models/yolo11n-pose.onnx    # person boxes + 17 keypoints (falls back to .pt)
+  pose_backup: Models/yolo11s-pose.onnx   # larger; only used to find a person who suddenly vanished
+  phone: Models/yolo11s.onnx        # COCO class "cell phone", or your fine-tuned model
+  phone_classes: [67]               # set to [0] for a single-class fine-tuned model
+  face: Models/face_landmarker.task
+  pose_conf: 0.35
+  pose_backup_conf: 0.25
+  new_person_conf: 0.6      # needed to start a new track; lower finds more people, but also phantoms
+  phone_conf: 0.4
+  phone_reach: Models/phone_ft.onnx # finds phones held away from the body (selfie stick); null = off
+  phone_reach_classes: [0]
+  phone_reach_conf: 0.5
+  imgsz: 640
+  phone_imgsz: 640
+
+# Polygons use coordinates normalised to 0..1 (x, y), so they fit any resolution.
+zones:
+  workstation: []           # the operator's seat; empty = the whole picture
+  door: []                  # bonus: restricted door polygon
+
+levels:
+  phone_use: L1
+  fatigue: L2
+  no_operator: L3
+  fall: L4
+  door_entry: L3
+
+rules:
+  # no_operator: only when nobody at all is in the workstation area; one person is enough
+  # grace_s: how long a condition may flicker off before the incident is considered over
+  no_operator: {enabled: true, duration_s: 20, grace_s: 2, escalate_unacked_s: 120, escalate_to: L4}
+  phone_use:   {duration_s: 10, grace_s: 2, min_ratio: 0.5}   # phone visible in at least half the frames
+  fatigue:     {duration_s: 10, grace_s: 5, threshold: 60, escalate_after_s: 60, escalate_to: L3}
+  fall:        {duration_s: 10, grace_s: 2, torso_angle_deg: 55, motion_thresh: 0.06}
+  door_entry:  {duration_s: 0.3, grace_s: 3, enabled: false, forbidden_from: "20:00", forbidden_to: "06:00"}
+
+fatigue:
+  window_s: 30              # PERCLOS window
+  min_data_s: 10            # observe a person this long before scoring eye closure
+  min_visible: 0.3          # and only if the eyes were measurable in this share of frames
+  ear_closed: 0.19          # eyes closed = eye aspect ratio below this
+  blink_closed: 0.5         # and MediaPipe eyeBlink blendshape above this
+  perclos_full: 0.4         # this fraction of closed time gives the full eye score
+  yawn_jaw_open: 0.45
+  yawn_min_s: 1.5           # talking opens the mouth briefly; a yawn holds it
+  nod_drop_deg: 15          # head pitch below the personal baseline
+  weights: {eyes: 70, yawn: 20, nod: 25}   # total is capped at 100
+
+privacy:
+  blur_faces: false         # true blurs faces in the live view, snapshots and clips; people lying down are covered fully
+
+evidence:
+  pre_s: 5
+  post_s: 5
+  width: 960

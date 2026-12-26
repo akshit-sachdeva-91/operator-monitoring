@@ -1,0 +1,27 @@
+t01_leaves_seat_returns.mp4: 58s, door_entry 14.6-45.3s (alert 14.9s), no_operator 14.3-46.1s (alert 34.3s)
+  t02_falls_from_chair.mp4: no_operator: 0 false, 1 missed
+t02_falls_from_chair.mp4: 34s, door_entry 0.0-1.5s (alert 0.3s), fall 12.1-34.2s (alert 22.1s)
+t03_falls_partly_out_of_view.mp4: 39s, fall 16.6-38.8s (alert 26.6s)
+t04_night_slumps_on_bed.mp4: 35s, fall 12.7-34.8s (alert 22.7s)
+  t05_phone_call_far.mp4: phone_use: 0 false, 1 missed
+t05_phone_call_far.mp4: 34s, no alerts
+  t06_phone_close.mp4: phone_use: 0 false, 1 missed
+t06_phone_close.mp4: 56s, phone_use 12.3-28.2s (alert 22.3s)
+  t07_yawning.mp4: fatigue: 0 false, 1 missed
+t07_yawning.mp4: 42s, no alerts
+  t08_night_yawning.mp4: fatigue: 0 false, 1 missed
+t08_night_yawning.mp4: 32s, no alerts
+t09_reads_and_drinks.mp4: 48s, no alerts
+t10_nods_and_talks.mp4: 44s, no alerts
+t11_behind_screen.mp4: 40s, no alerts
+t12_two_people_one_leaves.mp4: 40s, no alerts
+
+event         TP  FP  FN   prec  recall     F1    FA/h  delay_s
+phone_use      1   0   2   1.00    0.33   0.50     0.0     10.3
+fatigue        0   0   2   0.00    0.00   0.00     0.0        -
+no_operator    1   0   1   1.00    0.50   0.67     0.0     20.8
+fall           3   0   0   1.00    1.00   1.00     0.0     12.0
+door_entry     2   0   0   1.00    1.00   1.00     0.0      0.2
+
+video: 8.4 min, processing speed: 11.7 analysed fps
+ms per analysed frame: decode 2.5, detect 38.6, track 0.9, phone/backup 24.7, face 17.0, rules 0.0

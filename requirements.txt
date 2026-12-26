@@ -1,0 +1,18 @@
+# torch/torchvision are installed first from the PyTorch index (CPU or CUDA build), see README/Dockerfile
+ultralytics==8.4.255
+mediapipe==1.5.0
+opencv-python==5.1.0.95
+numpy==2.4.6
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+python-dotenv==1.2.4
+python-multipart==0.0.37
+PyYAML==6.0.5
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.11
+onnx==1.24.0
+onnxruntime==1.32.0
+onnxslim==0.1.101
+lap==0.5.14
+pytest==9.2.0
+httpx==0.29.0

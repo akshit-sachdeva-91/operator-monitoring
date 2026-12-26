@@ -1,0 +1,76 @@
+x-app: &app
+  build: .
+  environment: &env
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-monitor}:${POSTGRES_PASSWORD:?set in .env}@db:5432/${POSTGRES_DB:-monitor}
+    DATA_DIR: /data
+    SECRET_KEY: ${SECRET_KEY:?set in .env}
+    ADMIN_EMAIL: ${ADMIN_EMAIL:?set in .env}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set in .env}
+    DEVICE: cpu
+    TZ: ${TZ:-UTC}            # the restricted-door hours use this clock
+  volumes:
+    - evidence:/data
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-monitor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-monitor}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      retries: 20
+
+  api:
+    <<: *app
+    command: uvicorn app.api:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000"        # random host port: docker compose port api 8000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 10s
+      start_period: 30s
+
+  worker:
+    <<: *app
+    command: python -m app.worker
+
+  # RTSP simulator: docker compose --profile rtsp up --build
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    profiles: [rtsp]
+
+  rtsp-source:
+    build: .
+    profiles: [rtsp]
+    depends_on: [mediamtx]
+    environment:
+      RTSP_FILE: ${RTSP_FILE:-}
+    volumes:
+      - ./data/clips:/clips:ro
+      - samples:/srv/data/samples
+    # Loops data/clips/$RTSP_FILE; without one it downloads a small public sample first.
+    command:
+      - sh
+      - -c
+      - |
+        file="/clips/$$RTSP_FILE"
+        if [ ! -f "$$file" ]; then
+          python scripts/download_samples.py --demo && file=data/samples/empty_seat_synthetic.mp4
+        fi
+        exec ffmpeg -loglevel warning -re -stream_loop -1 -i "$$file" -an -c:v libx264 -preset veryfast \
+          -tune zerolatency -g 30 -f rtsp -rtsp_transport tcp rtsp://mediamtx:8554/cam1
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  evidence:
+  samples:
