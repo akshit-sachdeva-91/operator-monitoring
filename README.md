@@ -108,7 +108,7 @@ The levels are L1 Warning, L2 Supervisory alert, L3 Critical and L4 Emergency.
 | Event | Raised when | Level |
 |---|---|---|
 | `no_operator` | Nobody at all in the workstation area for 20 s. The area is the whole picture unless one is set | L3, then L4 if nobody acknowledges it within 2 min, even if the operator is back |
-| `phone_use` | A phone is near a person's hand or face for 10 s. It may be hidden for up to 5 s at a time, but must be visible at least half of the time | L1 |
+| `phone_use` | A phone is near a person's hand or face for 10 s. It may be hidden for up to 5 s at a time, but must be seen in at least half of the checks of the last 10 s, and in at least 4 | L1 |
 | `fatigue` | The fatigue score is 60 or more for 10 s | L2, then L3 after 60 s |
 | `fall` | A person is lying or slumped and does not move for 10 s | L4 |
 | `door_entry` (bonus) | The marked door opens during restricted hours. With `trigger: person` in the YAML file, as in the sample rooms: anyone stands in the marked area | L3 |
@@ -139,7 +139,7 @@ In the dashboard this file appears under "Room settings".
 | Person who vanished | YOLO11s-pose | The small model lost 2 of 4 people lying on the floor in development clips. The larger one runs only when someone disappears mid-picture |
 | Phone | YOLO11s | Searches a crop around one person at a time, which makes a small phone several times larger for the model |
 | Phone held away from the body | YOLO11s, fine-tuned | Searches a wider area for a phone on an outstretched arm or a selfie stick. It gets every third check, and only while the first model finds no phone in use |
-| Small phone in the hand | The same fine-tuned model | If the person search finds nothing, looks closely at each hand held above the hips. The phone is shown as a box around the hand |
+| Small phone in the hand | The same fine-tuned model | If the person search finds nothing, looks closely at each hand held above the hips, for people at least 40% as tall as the picture. The phone is shown as a box around the hand |
 | Face | MediaPipe FaceLandmarker | Eye, mouth and head-angle measurements on a CPU, without training |
 | Tracking | ByteTrack | Fast, and keeps weak detections when someone is partly hidden |
 
@@ -221,6 +221,8 @@ only about 25 pixels wide. On 98 frames with a phone and 78 without, labelled by
 door handle. Single mistakes do not raise an alert, because the phone must be seen at least half of the time for 10 s.
 The settings were chosen on these same frames, so expect it to do worse on new video, and expect some false alerts.
 The 12-clip scores above were measured before this was added.
+Live, it first raised false alerts for someone far down the corridor, so it now leaves out people that far away, and only
+real checks count towards the half, not the frames in between.
 `models.phone_hand: null` in `config/default.yaml` switches it off, and `python eval/run_eval.py --no-hand` runs the evaluation
 without it.
 
@@ -322,7 +324,7 @@ To repeat it: `python scripts/benchmark.py path/to/video.mp4`, with `--device 0`
 ## Tests
 
 ```bash
-python -m pytest tests        # 39 tests: rules, escalation, posture, fatigue score, zones, evidence clips, photo and webcam, blur, sign-in
+python -m pytest tests        # 41 tests: rules, escalation, posture, fatigue score, zones, evidence clips, photo and webcam, blur, sign-in
 ```
 
 ## Where AI tools were used

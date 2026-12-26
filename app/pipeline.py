@@ -74,6 +74,7 @@ class Pipeline:
         self.phones: dict[int, np.ndarray] = {}      # track -> last phone detections
         self.hand_phones: dict[int, tuple] = {}      # track -> (wrist index, confidence) of a phone found in a hand
         self.phone_seen: dict[int, int] = {}         # track -> frame number of its last phone check
+        self.phone_log: dict[int, list] = defaultdict(list)     # track -> [(time, phone in use)] of recent checks
         self.slow_turn = 0.0                         # time of the last phone check or backup search
         self.phone_misses: dict[int, int] = {}       # track -> checks in a row without a phone in use
         self.n = 0
@@ -155,6 +156,8 @@ class Pipeline:
         self.hand_phones.pop(tid, None)
         if self.phone_hand is None:
             return False
+        if box[3] - box[1] < self.cfg["models"].get("phone_hand_min_height", 0) * frame.shape[0]:
+            return False                            # too far away to tell a phone from anything else in the hand
         side = HAND_AREA * (box[3] - box[1])
         found = [(float(max(p[4] for p in phones)), wrist) for wrist, hand in geo.raised_hands(box, kpts)
                  if len(phones := self.phone_hand.search(frame, geo.square(hand, side)))]
@@ -201,6 +204,7 @@ class Pipeline:
                              * (boxes[tr[1], 3] - boxes[tr[1], 1]))
                 self._check_phone(frame, tid, boxes[i, :4], kpts[i], [boxes[j, :4] for _, j in tracks if j != i])
                 self.phone_seen[tid] = self.n
+                self.phone_log[tid].append((t, bool(self._phones_in_use(tid, boxes[i, :4], kpts[i]))))
         self.timings.add("phone/backup", clock() - a)
 
         found = [(tid, boxes[i, :5], kpts[i]) for tid, i in tracks]
@@ -222,6 +226,8 @@ class Pipeline:
             down = bool(geo.is_down(box, kp, self.cfg["rules"]["fall"]["torso_angle_deg"]))
             used = self._phones_in_use(tid, box, kp)
             phones += used
+            checks = [(s, seen) for s, seen in self.phone_log[tid] if t - s <= self.cfg["rules"]["phone_use"]["duration_s"]]
+            self.phone_log[tid] = checks
             if run_face:
                 a = clock()
                 signals = self.face(frame[hb[1]:hb[3], hb[0]:hb[2]]) if hb else None
@@ -237,6 +243,7 @@ class Pipeline:
                 in_door=bool(door and geo.point_in_polygon(anchor, door)),
                 phone_use=bool(used),
                 phone_conf=float(max((p[4] for p in used), default=0.0)),
+                phone_checks=(sum(seen for _, seen in checks), len(checks)),
                 fatigue=float(state.score),
                 down=down,
                 still=self._still(tid, t, box, kp)))
@@ -245,7 +252,7 @@ class Pipeline:
         # Keep face regions from recent frames so a single missed detection does not unblur a face.
         self.head_boxes = [(s, b) for s, b in self.head_boxes if t - s < 1.0] + [(t, b) for b in heads if b]
         for tid in [k for k, seen in self.last_seen.items() if t - seen > 30]:
-            for d in (self.last_seen, self.fatigue, self.history, self.phones, self.hand_phones, self.phone_seen,
+            for d in (self.last_seen, self.fatigue, self.history, self.phones, self.hand_phones, self.phone_seen, self.phone_log,
                       self.phone_misses, self.first_seen, self.last_box, self.lost):
                 d.pop(tid, None)
 

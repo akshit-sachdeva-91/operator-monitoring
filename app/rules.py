@@ -18,6 +18,7 @@ class Person:
     in_door: bool = False
     phone_use: bool = False
     phone_conf: float = 0.0
+    phone_checks: Optional[tuple] = None    # (phone seen, all checks) lately; None = every frame is a check
     fatigue: float = 0.0
     down: bool = False          # horizontal or slumped posture
     still: bool = False         # no significant movement
@@ -112,7 +113,8 @@ class RuleEngine:
             rule = self.rules[etype]
             # min_ratio stops a few scattered false detections from adding up to an alert.
             if inc.event is None and t - inc.since >= rule["duration_s"] \
-                    and inc.n / (inc.frames + 1) >= rule.get("min_ratio", 0):
+                    and inc.n / (inc.frames + 1) >= rule.get("min_ratio", 0) \
+                    and (etype != "phone_use" or self._phone_confirmed(tid, people)):
                 inc.event = Event(etype, self.levels[etype], tid, inc.confidence, inc.since, t)
                 out.opened.append(inc.event)
 
@@ -125,6 +127,13 @@ class RuleEngine:
                 ev.level = rule["escalate_to"]
                 out.changed.append(ev)
         return out
+
+    def _phone_confirmed(self, tid, people: list[Person]) -> bool:
+        """The phone was seen in enough separate checks. In between, frames only repeat the last answer."""
+        checks = next(p.phone_checks for p in people if p.track_id == tid)
+        rule = self.rules["phone_use"]
+        return checks is None or (checks[0] >= rule.get("min_seen", 1)
+                                  and checks[0] >= rule.get("min_ratio", 0) * checks[1])
 
     def door_must_open(self) -> bool:
         """True: the opening door is the alert. False: anyone standing in the door area is."""

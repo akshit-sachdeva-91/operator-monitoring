@@ -23,6 +23,7 @@ models:
   phone_hand_classes: [0]
   phone_hand_conf: 0.3
   phone_hand_imgsz: 320
+  phone_hand_min_height: 0.4        # only for people at least this tall, as a share of the picture height
   imgsz: 640
   phone_imgsz: 640
 
@@ -43,8 +44,8 @@ rules:
   # grace_s: how long a condition may flicker off before the incident is considered over
   no_operator: {enabled: true, duration_s: 20, grace_s: 2, escalate_unacked_s: 120, escalate_to: L4}
   # phone_use: the phone may be hidden for up to 5 s at a time (turning, walking past a door) without starting
-  # again, but it must be visible in at least half the frames
-  phone_use:   {duration_s: 10, grace_s: 5, min_ratio: 0.5}
+  # again, but it must be seen in at least half of the phone checks of the last 10 s, and in at least 4 of them
+  phone_use:   {duration_s: 10, grace_s: 5, min_ratio: 0.5, min_seen: 4}
   fatigue:     {duration_s: 10, grace_s: 5, threshold: 60, escalate_after_s: 60, escalate_to: L3}
   fall:        {duration_s: 10, grace_s: 2, torso_angle_deg: 55, motion_thresh: 0.06}
   # door_entry, trigger: open = when the door in the marked area opens, whoever walks past it;

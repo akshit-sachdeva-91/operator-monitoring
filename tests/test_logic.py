@@ -227,14 +227,31 @@ def test_phone_found_in_a_hand_moves_with_it_and_ends_when_the_hand_drops():
     result = [np.array([[200, 210, 380, 390, 0.4]])]
     pipe.phones, pipe.phone_misses, pipe.hand_phones, pipe.phone_reach, pipe.phone = {}, {}, {}, None, empty
     pipe.phone_hand = type("Hand", (), {"search": lambda self, frame, area: areas.append(area) or result[0]})()
-    pipe._check_phone(None, 1, box, skeleton(REACHING), [])
+    pipe.cfg, frame = {"models": {"phone_hand_min_height": 0.4}}, np.zeros((1080, 1920, 3), np.uint8)
+    pipe._check_phone(frame, 1, box, skeleton(REACHING), [])
     assert len(areas) == 1 and pipe._phones_in_use(1, box, skeleton(REACHING))[0][4] == 0.4
     moved = pipe._phones_in_use(1, box, skeleton({**REACHING, geo.R_WRI: (350, 250)}))[0]
     assert ((moved[0] + moved[2]) / 2, (moved[1] + moved[3]) / 2) == (350, 250)
     assert pipe._phones_in_use(1, box, skeleton({**REACHING, geo.R_WRI: (350, 500)})) == []
     result[0] = np.zeros((0, 5))
-    pipe._check_phone(None, 1, box, skeleton(REACHING), [])             # gone; the hand is searched only once
+    pipe._check_phone(frame, 1, box, skeleton(REACHING), [])            # gone; the hand is searched only once
     assert len(areas) == 2 and pipe._phones_in_use(1, box, skeleton(REACHING)) == []
+
+
+def test_hands_of_people_far_away_are_not_searched():
+    from app.pipeline import Pipeline
+
+    pipe, box = Pipeline.__new__(Pipeline), np.array([300, 80, 600, 600])
+    pipe.cfg, pipe.hand_phones, pipe.phones = {"models": {"phone_hand_min_height": 0.4}}, {}, {}
+    pipe.phone_hand = type("Hand", (), {"search": lambda *_: np.array([[200, 210, 380, 390, 0.9]])})()
+    assert pipe._check_hands(np.zeros((1080, 1920, 3), np.uint8), 1, box, skeleton(REACHING))
+    assert not pipe._check_hands(np.zeros((2160, 3840, 3), np.uint8), 1, box, skeleton(REACHING))
+
+
+def test_phone_must_be_seen_in_half_of_the_real_checks(cfg):
+    for checks, expected in (((5, 10), 1), ((4, 10), 0), ((3, 4), 0), ((4, 5), 1), (None, 1)):
+        opened, _, _ = run(RuleEngine(cfg), 20, lambda t: [operator(phone_use=True, phone_conf=0.5, phone_checks=checks)])
+        assert len(opened) == expected, checks
 
 
 def test_close_up_is_not_a_fall():
